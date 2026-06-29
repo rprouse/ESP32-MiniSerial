@@ -18,22 +18,34 @@ in `platformio.ini`. The matching `variant` (pin map) is vendored under
 ## Why the S3-Zero uses `ARDUINO_USB_MODE=0`
 
 The real board (and the upstream Arduino/pioarduino definition) defaults to
-**HWCDC** (`ARDUINO_USB_MODE=1`). But arduino-esp32 **2.0.17** — the core shipped
-by `espressif32@6.12.0` — has a HWCDC/USB-Serial-JTAG bug where `Serial` produces
-**no output** on the S3. So this board JSON sets `ARDUINO_USB_MODE=0`
-(USB-OTG / TinyUSB CDC), which works on 2.0.17. Consequences:
+**HWCDC** (`ARDUINO_USB_MODE=1`). This board JSON instead sets `ARDUINO_USB_MODE=0`
+(USB-OTG / TinyUSB CDC). It is **verified working**: `Serial` enumerates as a TinyUSB
+port (VID:PID `303A:822B`) once the sketch runs — a *different* COM port than the
+USB-Serial-JTAG bootloader port (`303A:1001`).
 
-- `Serial` enumerates as a **TinyUSB CDC** port (VID:PID `303A:822B`) once the
-  sketch is running — a *different* COM port than the USB-Serial-JTAG bootloader port.
-- **Uploading needs the BOOT button** (hold BOOT, tap RESET to enter download mode),
-  because there is no auto-reset download circuit and esptool cannot drive the
-  bootloader through the running TinyUSB port.
+Why not HWCDC on the S3? Early testing showed HWCDC silent on the S3 — **but** we later
+found these boards only run the app after a **physical RESET** (esptool's reset leaves
+them in the bootloader), and the C3 confirms HWCDC works fine on 2.0.17 once booted. So
+the S3's HWCDC "silence" was most likely the app simply not running, **not** a core bug.
+`USB_MODE=0` is therefore a deliberate choice, not a hard requirement: it works, it
+gives the genuine `303A:822B` identity, and — crucially — the upload workflow is the
+**same in either mode** (see below), so HWCDC offers no advantage here. If you ever want
+to switch the S3 to HWCDC (one stable port, generic `303A:1001` identity), it should
+just work; re-verify with a physical reset.
 
-If you later move to arduino-esp32 3.x (e.g. the pioarduino platform), switch this
-back to `ARDUINO_USB_MODE=1` to get HWCDC serial **and** automatic single-port uploads.
+The C3 has only USB-Serial-JTAG (no USB-OTG), so it uses `ARDUINO_USB_MODE=1` (HWCDC) —
+verified working, `Serial` on `303A:1001`.
 
-The C3 has only USB-Serial-JTAG (no USB-OTG), so it correctly uses
-`ARDUINO_USB_MODE=1`.
+## Upload / run workflow (both boards)
+
+Neither board has an auto-reset/download circuit, so **both** require:
+
+1. **Download mode:** hold **BOOT**, tap **RESET**, release BOOT.
+2. Flash.
+3. **Press RESET** to run the app — esptool's own reset leaves the chip in the bootloader.
+
+The S3 switches COM ports between download (`303A:1001`) and the running TinyUSB app
+(`303A:822B`); the C3 stays on one port.
 
 ## Sources
 

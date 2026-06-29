@@ -17,18 +17,39 @@
 
 #include "memory_stats.h"
 
+// Onboard "loop is alive" heartbeat LED. The two target boards use different LEDs:
+//   ESP32-C3 SuperMini : plain LED on GPIO8
+//   ESP32-S3-Zero      : WS2812 RGB on GPIO21
+#if defined(CONFIG_IDF_TARGET_ESP32C3)
+  #define STATUS_LED_PIN     8
+  #define STATUS_LED_IS_RGB  0
+#else
+  #define STATUS_LED_PIN     21
+  #define STATUS_LED_IS_RGB  1
+#endif
+
 void setup() {
   Serial.begin(115200);
   //while (!Serial && millis() < 3000) { delay(10); }  // wait for USB-CDC host, cap at 3s
+
+#if !STATUS_LED_IS_RGB
+  pinMode(STATUS_LED_PIN, OUTPUT);  // plain LED needs an output pin
+#endif
 
   //printMemoryReport();
 }
 
 void loop()
 {
+  // Toggle the onboard LED each second so we can confirm loop() is running
+  // even when serial output isn't visible.
   static bool on = false;
   on = !on;
-  neopixelWrite(21, on ? 16 : 0, 0, on ? 16 : 0); // dim magenta toggle
+#if STATUS_LED_IS_RGB
+  neopixelWrite(STATUS_LED_PIN, on ? 16 : 0, 0, on ? 16 : 0);  // dim magenta toggle
+#else
+  digitalWrite(STATUS_LED_PIN, on);
+#endif
   delay(1000);
   Serial.println("Ping");
 }

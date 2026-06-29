@@ -21,7 +21,7 @@ $env:PATH += ";$env:USERPROFILE\.platformio\penv\Scripts"   # then `pio ...`
 
 ```powershell
 pio run                                  # build both envs
-pio run -e esp32-s3-zero -t upload       # see BOOT-button note below for S3
+pio run -e esp32-s3-zero -t upload       # board must be in BOOT mode first (see below)
 pio device monitor -e esp32-s3-zero      # auto-detects the running port
 ```
 
@@ -31,17 +31,20 @@ pio device monitor -e esp32-s3-zero      # auto-detects the running port
   project-local JSONs in `boards/`; pin maps are vendored in `variants/` and exposed
   via `board_build.variants_dir = variants` (the 2.0.17 core lacks these variants).
   `variants_dir` is confirmed honored by this platform.
-- **S3-Zero uses `ARDUINO_USB_MODE=0` (TinyUSB CDC)** on purpose: arduino-esp32 2.0.17
-  has **silent HWCDC** on the S3, so HWCDC (`USB_MODE=1`) produces *no* serial output.
-  Do **not** "fix" it back to `=1` on this core — that reintroduces the silence.
-  - `Serial` runs on a **TinyUSB** port: VID:PID `303A:822B`, "ESP32-S3-Zero".
-  - The **bootloader** is a *different* device: USB-Serial-JTAG `303A:1001`.
-  - **Upload needs the BOOT button** (no auto-reset circuit): hold BOOT, tap RESET,
-    release BOOT → the `303A:1001` download port appears → upload → tap RESET to run.
-    esptool **cannot** enter the bootloader through the running TinyUSB port.
-- **C3 SuperMini** has only USB-Serial-JTAG → correctly uses `USB_MODE=1` (HWCDC).
-- **COM numbers drift** (bootloader vs running app are different USB devices), so
-  `platformio.ini` deliberately does **not** hard-code `upload_port`/`monitor_port`.
+- **Upload/run workflow is the SAME for both boards** (neither has an auto-reset/download
+  circuit): hold **BOOT**, tap **RESET**, release BOOT → flash → **press RESET to run**.
+  esptool's own reset does **not** boot the app — it leaves the chip in the bootloader;
+  a physical RESET (or power cycle) is required. This is verified on both boards.
+- **S3-Zero uses `ARDUINO_USB_MODE=0` (TinyUSB CDC)** — verified working, `Serial` on
+  VID:PID `303A:822B` ("ESP32-S3-Zero"); bootloader is a *different* device
+  (USB-Serial-JTAG `303A:1001`), so the S3 **switches COM ports** between flashing and
+  running. This is a **choice, not a requirement**: the early "HWCDC is silent on the
+  S3" finding was almost certainly the app-not-running artifact above (the C3 proves
+  HWCDC works on this core). HWCDC on the S3 should work; don't assert it's broken.
+- **C3 SuperMini** has only USB-Serial-JTAG (no USB-OTG) → uses `USB_MODE=1` (HWCDC),
+  verified working, `Serial` on `303A:1001` (one port, no switching).
+- **COM numbers drift** (bootloader vs running app are different USB devices, esp. on the
+  S3), so `platformio.ini` deliberately does **not** hard-code `upload_port`/`monitor_port`.
 
 ## Verifying serial without an interactive monitor
 
@@ -60,8 +63,9 @@ while time.monotonic()<t:
 s.close()"
 ```
 
-To boot the app out of the bootloader programmatically (after a flash that left it in
-download mode): `<penv python> <esptool.py> --chip esp32s3 --port COM<JTAG> --before usb_reset --after hard_reset run`.
+Note: esptool's reset (`--after hard_reset run`) does **not** reliably boot the app on
+these boards — it tends to leave them in the bootloader. A **physical RESET / power
+cycle is required** to actually run freshly-flashed firmware, on both boards.
 
 ## Pitfalls
 
@@ -69,8 +73,8 @@ download mode): `<penv python> <esptool.py> --chip esp32s3 --port COM<JTAG> --be
   dependency install removed `click`/`requests`/`tabulate` from `~/.platformio/penv`,
   breaking `pio`. Repair: `<penv python> -m pip install "click>=8.0.4,<8.4" "requests==2.*" "tabulate==0.*"`.
   pioarduino installs under the same `espressif32` dir name; the official platform
-  survives as `espressif32@6.12.0` (hence the explicit pin). 3.x *would* fix the S3
-  HWCDC silence (HWCDC works → auto single-port uploads), but only adopt it
-  deliberately, expecting to repair the penv.
-- The S3 upload's closing `Cannot configure port` error is **cosmetic** (USB
+  survives as `espressif32@6.12.0` (hence the explicit pin). 3.x is the upgrade path if
+  you ever want HWCDC on the S3 with one stable port, but only adopt it deliberately,
+  expecting to repair the penv.
+- The upload's closing `Cannot configure port` error is **cosmetic** (USB
   re-enumerating on reset); the flash verifies fine.
