@@ -1,8 +1,9 @@
 # CLAUDE.md — ESP32-MiniSerial
 
-PlatformIO project testing USB-CDC serial on two native-USB ESP32 boards. See
-`README.md` (overview) and `boards/README.md` (board rationale) first. This file
-captures the operational details and pitfalls that aren't obvious from the config.
+PlatformIO project testing USB-CDC serial on two native-USB ESP32 boards, now on the
+community **pioarduino** platform (arduino-esp32 3.x). See `README.md` first (overview +
+the pioarduino migration notes). This file captures the operational details and pitfalls
+that aren't obvious from the config.
 
 ## Toolchain access (Windows)
 
@@ -17,6 +18,10 @@ $env:PATH += ";$env:USERPROFILE\.platformio\penv\Scripts"   # then `pio ...`
 - esptool: `~/.platformio/packages/tool-esptoolpy/esptool.py`
   (run as `<penv python> <esptool.py> ...`; the system `python` has no esptool)
 
+The **pioarduino VS Code extension** manages this same `~/.platformio` (it created it
+fresh — which is why the penv gotcha below no longer bites). `git` must be on PATH for
+pioarduino to fetch dependencies.
+
 ## Build / upload / monitor
 
 ```powershell
@@ -25,26 +30,31 @@ pio run -e esp32-s3-zero -t upload       # board must be in BOOT mode first (see
 pio device monitor -e esp32-s3-zero      # auto-detects the running port
 ```
 
-## Board behavior — this is the crux, don't relitigate it
+## Platform & boards — this is the crux, don't relitigate it
 
-- **Platform is pinned** (`espressif32@6.12.0` = arduino-esp32 **2.0.17**). Boards are
-  project-local JSONs in `boards/`; pin maps are vendored in `variants/` and exposed
-  via `board_build.variants_dir = variants` (the 2.0.17 core lacks these variants).
-  `variants_dir` is confirmed honored by this platform.
+- **Platform is pioarduino**, referenced by its `stable` release-tag **URL**
+  (`.../releases/download/stable/platform-espressif32.zip`), NOT a registry version. A
+  bare `espressif32@x.y.z` resolves to the *official* platform (arduino 2.x), never
+  pioarduino — the fork is URL-only. `stable` is a moving tag, and a URL platform is
+  fetched once and cached; clear `~/.platformio/platforms/espressif32` to pull a newer
+  release. Pin a version tag instead of `stable` for reproducible builds (resolved tag is
+  in that dir's `.piopm`).
+- **Boards are pioarduino built-ins** (`waveshare_esp32_s3_zero`,
+  `nologo_esp32c3_super_mini`). The old project-local `boards/*.json` + `variants/` were
+  removed in the migration — pioarduino ships these boards, so vendoring is no longer
+  needed.
 - **Upload/run workflow is the SAME for both boards** (neither has an auto-reset/download
   circuit): hold **BOOT**, tap **RESET**, release BOOT → flash → **press RESET to run**.
   esptool's own reset does **not** boot the app — it leaves the chip in the bootloader;
-  a physical RESET (or power cycle) is required. This is verified on both boards.
-- **S3-Zero uses `ARDUINO_USB_MODE=0` (TinyUSB CDC)** — verified working, `Serial` on
-  VID:PID `303A:822B` ("ESP32-S3-Zero"); bootloader is a *different* device
-  (USB-Serial-JTAG `303A:1001`), so the S3 **switches COM ports** between flashing and
-  running. This is a **choice, not a requirement**: the early "HWCDC is silent on the
-  S3" finding was almost certainly the app-not-running artifact above (the C3 proves
-  HWCDC works on this core). HWCDC on the S3 should work; don't assert it's broken.
-- **C3 SuperMini** has only USB-Serial-JTAG (no USB-OTG) → uses `USB_MODE=1` (HWCDC),
-  verified working, `Serial` on `303A:1001` (one port, no switching).
-- **COM numbers drift** (bootloader vs running app are different USB devices, esp. on the
-  S3), so `platformio.ini` deliberately does **not** hard-code `upload_port`/`monitor_port`.
+  a physical RESET (or power cycle) is required. Verified on both boards.
+- **Both boards use HWCDC (`ARDUINO_USB_MODE=1`)** — the pioarduino built-in default for
+  each. `Serial` is on **one stable port** (`303A:1001`) for flashing AND running; the S3
+  no longer switches to a separate TinyUSB port (`303A:822B`) the way the old 2.0.17
+  `USB_MODE=0` setup did. To test the TinyUSB CDC path on the S3, add
+  `-DARDUINO_USB_MODE=0` to that env's `build_flags` (expect a macro-redefinition warning,
+  since the built-in board already defines it as 1).
+- **COM numbers can still drift**, so `platformio.ini` deliberately does **not** hard-code
+  `upload_port`/`monitor_port`.
 
 ## Verifying serial without an interactive monitor
 
@@ -69,12 +79,16 @@ cycle is required** to actually run freshly-flashed firmware, on both boards.
 
 ## Pitfalls
 
-- **pioarduino (arduino-esp32 3.x) corrupts the official PlatformIO penv** — its
-  dependency install removed `click`/`requests`/`tabulate` from `~/.platformio/penv`,
-  breaking `pio`. Repair: `<penv python> -m pip install "click>=8.0.4,<8.4" "requests==2.*" "tabulate==0.*"`.
-  pioarduino installs under the same `espressif32` dir name; the official platform
-  survives as `espressif32@6.12.0` (hence the explicit pin). 3.x is the upgrade path if
-  you ever want HWCDC on the S3 with one stable port, but only adopt it deliberately,
-  expecting to repair the penv.
+- **penv corruption (now avoided).** Pointing the *official* PlatformIO extension at a
+  pioarduino URL breaks `pio` — pioarduino's dependency install removed
+  `click`/`requests`/`tabulate` from `~/.platformio/penv`. This project avoids it by
+  using the **pioarduino extension** with its own fresh `~/.platformio`. If it ever
+  recurs, repair: `<penv python> -m pip install "click>=8.0.4,<8.4" "requests==2.*" "tabulate==0.*"`.
 - The upload's closing `Cannot configure port` error is **cosmetic** (USB
   re-enumerating on reset); the flash verifies fine.
+- **Arduino 3.x API:** the only migration code change was `neopixelWrite()` →
+  `rgbLedWrite()` (deprecated in 3.x; identical `(pin, r, g, b)` signature, so a drop-in
+  rename — see `src/main.cpp`). Everything else the sketch uses (`ESP.get*`, `psramFound`,
+  `getCpuFrequencyMhz`) carried over unchanged from 2.x. `rgbLedWrite()` needs 3.x; it
+  won't compile on the old 2.0.17 core. Watch for further 3.x / IDF-5.x breakage if you
+  add new peripheral APIs (LEDC/I2S/ADC/Timer signatures changed in IDF 5.x).

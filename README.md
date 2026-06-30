@@ -5,35 +5,38 @@ and the **Nologo ESP32-C3 SuperMini**. The sketch (`src/`) just prints `Ping` on
 second and can dump a memory report (`printMemoryReport()` in `memory_stats.cpp`);
 the real work here was getting reliable USB-CDC serial on these native-USB boards.
 
+This project has been **migrated to the community
+[pioarduino](https://github.com/pioarduino/platform-espressif32) platform**
+(arduino-esp32 **3.x**) — see [Platform: pioarduino](#platform-pioarduino) below.
+
 ## Boards
 
-Both boards are defined **locally** in [`boards/`](boards/README.md) with pin maps
-vendored under `variants/`, and the platform is **version-pinned**, so the project
-builds identically on any machine — no reliance on a "close enough" stock board or
-on whichever core a given computer happens to have. See
-[`boards/README.md`](boards/README.md) for the full rationale.
+Both boards use **pioarduino's built-in board definitions** — pioarduino ships
+`waveshare_esp32_s3_zero` and `nologo_esp32c3_super_mini`, so this repo no longer
+vendors board JSONs or pin maps. (Under the old official `espressif32@6.12.0` platform
+these boards didn't exist, so they were defined locally in `boards/` + `variants/`;
+that's now removed.)
 
 | Env | Board id | Chip | Serial path |
 |-----|----------|------|-------------|
-| `esp32-s3-zero` | `waveshare_esp32_s3_zero` | ESP32-S3FH4R2 (4 MB flash, 2 MB QSPI PSRAM) | USB-OTG / TinyUSB CDC |
-| `esp32-c3-supermini` | `nologo_esp32c3_super_mini` | ESP32-C3 (4 MB flash) | USB-Serial-JTAG (HWCDC) |
+| `esp32-s3-zero` | `waveshare_esp32_s3_zero` | ESP32-S3FH4R2 (4 MB flash, 2 MB QSPI PSRAM) | HWCDC (USB-Serial-JTAG) |
+| `esp32-c3-supermini` | `nologo_esp32c3_super_mini` | ESP32-C3 (4 MB flash) | HWCDC (USB-Serial-JTAG) |
 
-### USB modes (and why the S3 uses `ARDUINO_USB_MODE=0`)
+### USB modes
 
-These boards have **native USB only** (no UART bridge). The S3-Zero is configured for
-**USB-OTG / TinyUSB CDC** (`ARDUINO_USB_MODE=0`) — verified working: `Serial`
-enumerates as a TinyUSB port (VID:PID `303A:822B`, "ESP32-S3-Zero") *while the sketch
-runs*, which is a different COM port than the bootloader's USB-Serial-JTAG (`303A:1001`).
+Both boards have **native USB only** (no UART bridge) and now use **HWCDC**
+(`ARDUINO_USB_MODE=1`), the pioarduino built-in default for each.
 
-The S3's "real" default is HWCDC (`USB_MODE=1`). Early on HWCDC looked silent on the
-S3, but we later found these boards only run the app after a **physical RESET** (esptool's
-reset leaves them in the bootloader) — and the C3 confirms HWCDC works fine on this core
-once booted. So HWCDC on the S3 is most likely *not* broken; `USB_MODE=0` is a deliberate
-choice (it works and gives the genuine `303A:822B` identity) and the upload workflow is
-identical either way — not a hard requirement. See [`boards/README.md`](boards/README.md).
-
-The C3 has only USB-Serial-JTAG (no USB-OTG), so it uses HWCDC (`ARDUINO_USB_MODE=1`),
-verified working with `Serial` on `303A:1001`.
+- **S3-Zero:** HWCDC keeps `Serial` on **one stable port** (`303A:1001`) for both
+  flashing and running — no more switching to a separate TinyUSB port (`303A:822B`) the
+  way the old `USB_MODE=0` (TinyUSB CDC) setup did. Getting HWCDC working on the S3 was
+  the main reason to migrate. **Gotcha:** pioarduino's built-in `waveshare_esp32_s3_zero`
+  sets `USB_MODE=1` but **not** `ARDUINO_USB_CDC_ON_BOOT` (the C3 board does set it), so
+  without it the core routes `Serial` to UART0 and the USB monitor stays blank (the LED
+  still blinks) — so this env adds `build_flags = -DARDUINO_USB_CDC_ON_BOOT=1`. To go
+  back to TinyUSB CDC instead, use `-DARDUINO_USB_MODE=0 -DARDUINO_USB_CDC_ON_BOOT=1`.
+- **C3 SuperMini:** has only USB-Serial-JTAG (no USB-OTG), so HWCDC is the only option;
+  `Serial` on `303A:1001`. (Unchanged by the migration.)
 
 ## Build / upload / monitor
 
@@ -46,7 +49,7 @@ verified working with `Serial` on `303A:1001`.
 4. **Monitor** (auto-detects the running port; add `-p COMxx` if several serial
    devices are attached).
 
-In a PlatformIO terminal (VS Code: *PlatformIO: New Terminal*):
+In a pioarduino terminal (VS Code: *pioarduino: New Terminal*):
 
 ```sh
 pio run                                   # build both envs
@@ -61,64 +64,64 @@ pio device monitor -e esp32-c3-supermini
 
 > The upload may print `Cannot configure port` at the very end — that's the USB
 > re-enumerating on reset and is **cosmetic**; the flash itself verifies fine.
-> Note the S3 **switches COM ports** between download mode (`303A:1001`) and the
-> running TinyUSB app (`303A:822B`); the C3 stays on one port (`303A:1001`).
+> With HWCDC both boards now stay on **one port** (`303A:1001`) across flashing and
+> running.
 
 ## Layout
 
 ```
-boards/        # project-local PlatformIO board definitions (+ README)
-variants/      # vendored pins_arduino.h for each board
 src/           # main.cpp (Ping) + memory_stats.cpp (memory report)
-platformio.ini # platform pinned to espressif32@6.12.0; both envs
+platformio.ini # pioarduino platform (latest release); both envs
 ```
 
-## Future: migrating to pioarduino (arduino-esp32 3.x)
+## Platform: pioarduino
 
-This project is pinned to the **official** `espressif32@6.12.0` platform, which ships
-**arduino-esp32 2.0.17**. The Arduino IDE and most current board support have moved to
-**arduino-esp32 3.x**, provided for PlatformIO by the community
-[**pioarduino**](https://github.com/pioarduino/platform-espressif32) fork. If I migrate
-in the future, these are the notes-to-self so I don't relearn this the hard way.
+Migrated from the **official** `espressif32@6.12.0` platform (arduino-esp32 **2.0.17**)
+to the community [**pioarduino**](https://github.com/pioarduino/platform-espressif32)
+fork (arduino-esp32 **3.x** / ESP-IDF 5.x), which is the core the Arduino IDE uses and
+which ships built-in definitions for both of these boards.
 
-### Why I might migrate
-- Matches the core the Arduino IDE uses, and ships a **built-in `waveshare_esp32_s3_zero`
-  board** (no need for the vendored variant in this repo).
-- The S3 could then run **HWCDC** (`ARDUINO_USB_MODE=1`) on one stable port (`303A:1001`)
-  instead of the TinyUSB port-switch.
-- **It would NOT remove the BOOT-button step.** Neither board has an auto-reset/download
-  circuit, so uploads still require BOOT-mode + a physical RESET to run. Migrating is
-  about a newer core, not a smoother upload flow.
+### How it's referenced (URL, not a version)
+pioarduino is **not** in the PlatformIO registry, so a bare `platform = espressif32`
+would pull the *official* platform, not the fork — you must reference it by URL. This
+repo uses pioarduino's `stable` release tag:
 
-### The known gotcha (this is the important part)
-Pointing the **official** PlatformIO at a pioarduino `platform = …` URL **breaks
-PlatformIO's Python environment** (`penv`). pioarduino runs its own dependency install
-into the shared `penv` and it collides with the official core's pinned packages — on this
-machine it silently removed `click`, `requests`, and `tabulate`, after which `pio` itself
-wouldn't start (`ModuleNotFoundError: No module named 'click'`, then
-`Failed to install Python dependencies into penv (exit code: 2)`).
+```ini
+platform = https://github.com/pioarduino/platform-espressif32/releases/download/stable/platform-espressif32.zip
+```
 
-**This is a documented, widespread issue — not a fault of this machine.** It is reported
-across the PlatformIO forum and many ESPHome issues.
+`stable` is a **moving tag** pioarduino keeps pointed at the current recommended release.
+A URL platform is fetched **once and cached**, so you get whatever `stable` pointed at
+*at install time*, not per build — builds aren't reproducible across time/machines. To
+pick up a newer release, clear `~/.platformio/platforms/espressif32` and rebuild. To
+**lock** a build, replace `stable` with the resolved version tag (read it from
+`~/.platformio/platforms/espressif32/.piopm` after the first build):
 
-If it happens, repair the `penv` with:
+```ini
+platform = https://github.com/pioarduino/platform-espressif32/releases/download/<tag>/platform-espressif32.zip
+```
+
+### Setup notes
+- Use the **pioarduino VS Code extension** (not the standard PlatformIO IDE extension);
+  it manages its own `~/.platformio` core dir.
+- **`git` must be on PATH** — pioarduino uses it to fetch dependencies.
+- This does **not** remove the BOOT-button step: neither board has an auto-reset/download
+  circuit, so uploads still require BOOT-mode + a physical RESET to run. The migration is
+  about a newer core (and HWCDC on the S3), not a smoother upload flow.
+
+### The penv gotcha (historical — now avoided)
+Pointing the **official** PlatformIO extension at a pioarduino URL is known to **break
+PlatformIO's Python environment** (`penv`): pioarduino's dependency install collides with
+the official core's pinned packages (on this machine it removed `click`, `requests`, and
+`tabulate`, after which `pio` wouldn't start). This is a documented, widespread issue.
+The clean fix is what this project now does — use the **pioarduino extension** with its
+own fresh `~/.platformio`, so pioarduino's Core fork installs the platform into a `penv`
+it created. If you ever hit the breakage, repair with PlatformIO's own Python
+(`~/.platformio/penv/Scripts/python.exe`):
+
 ```sh
-# run with PlatformIO's own Python: ~/.platformio/penv/Scripts/python.exe
 python -m pip install "click>=8.0.4,<8.4" "requests==2.*" "tabulate==0.*"
 ```
-
-### The right way to use pioarduino (avoids the breakage)
-Per PlatformIO maintainer guidance, pioarduino is meant to run in its **own dedicated
-environment**, not bolted onto the official PlatformIO install:
-- Install the separate **"pioarduino" VS Code extension** instead of the standard
-  PlatformIO IDE extension (ideally don't share the same `~/.platformio` used for
-  official-platform projects).
-- Ensure `git` is installed and on PATH (pioarduino needs it to fetch dependencies).
-- Then pin a pioarduino release, e.g.
-  `platform = https://github.com/pioarduino/platform-espressif32/releases/download/<tag>/platform-espressif32.zip`
-  (latest stable at time of writing: `55.03.39` = arduino-esp32 v3.3.9 / ESP-IDF v5.5.4),
-  and switch `board = waveshare_esp32_s3_zero` with `ARDUINO_USB_MODE=1`.
-- Expect to update code for any Arduino 3.x / ESP-IDF 5.x API changes.
 
 References:
 [PlatformIO Community thread](https://community.platformio.org/t/failed-to-install-python-dependencies-into-penv/53323)
