@@ -46,7 +46,7 @@ void loop()
   static bool on = false;
   on = !on;
 #if STATUS_LED_IS_RGB
-  neopixelWrite(STATUS_LED_PIN, on ? 16 : 0, 0, on ? 16 : 0);  // dim magenta toggle
+  rgbLedWrite(STATUS_LED_PIN, on ? 16 : 0, 0, on ? 16 : 0);  // dim magenta toggle
 #else
   digitalWrite(STATUS_LED_PIN, on);
 #endif
