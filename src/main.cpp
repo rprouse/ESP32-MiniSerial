@@ -30,13 +30,13 @@
 
 void setup() {
   Serial.begin(115200);
-  //while (!Serial && millis() < 3000) { delay(10); }  // wait for USB-CDC host, cap at 3s
+  while (!Serial && millis() < 3000) { delay(10); }  // wait for USB-CDC host, cap at 3s
 
 #if !STATUS_LED_IS_RGB
   pinMode(STATUS_LED_PIN, OUTPUT);  // plain LED needs an output pin
 #endif
 
-  //printMemoryReport();
+  printMemoryReport();
 }
 
 void loop()
@@ -51,5 +51,6 @@ void loop()
   digitalWrite(STATUS_LED_PIN, on);
 #endif
   delay(1000);
-  Serial.println("Ping");
+
+  Serial.println(on ? "PING" : "PONG");
 }
